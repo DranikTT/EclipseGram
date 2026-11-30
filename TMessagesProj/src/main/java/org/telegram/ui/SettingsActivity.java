@@ -155,16 +155,16 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import java.util.HashSet;
 
-import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
-import uz.unnarsx.cherrygram.donates.BadgeHelper;
-import uz.unnarsx.cherrygram.donates.DonatesManager;
-import uz.unnarsx.cherrygram.donates.StarsBadgeDrawable;
-import uz.unnarsx.cherrygram.helpers.ui.MonetHelper;
-import uz.unnarsx.cherrygram.misc.Constants;
-import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator;
-import uz.unnarsx.cherrygram.preferences.helpers.TelegramSettingsHelper;
+import ru.stuffygram.messenger.core.configs.CherrygramAppearanceConfig;
+import ru.stuffygram.messenger.core.configs.CherrygramCoreConfig;
+import ru.stuffygram.messenger.core.ui.CGBulletinCreator;
+import ru.stuffygram.messenger.donates.BadgeHelper;
+import ru.stuffygram.messenger.donates.DonatesManager;
+import ru.stuffygram.messenger.donates.StarsBadgeDrawable;
+import ru.stuffygram.messenger.helpers.ui.MonetHelper;
+import ru.stuffygram.messenger.misc.Constants;
+import ru.stuffygram.messenger.preferences.CherrygramPreferencesNavigator;
+import ru.stuffygram.messenger.preferences.helpers.TelegramSettingsHelper;
 
 public class SettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, ImageUpdater.ImageUpdaterDelegate, MainTabsActivity.TabFragmentDelegate, FactorAnimator.Target {
 
@@ -1582,9 +1582,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             applyCgSettings(cgSettings);
 
             hasBackground = iconColorTop != 0 || iconColorBottom != 0;
-            final boolean monet = allowMonet && hasBackground;
-
-            if (monet) {
+            final boolean monet = allowMonet && hasBackground && !cgSettings;
+            if (cgSettings && hasBackground) {
+                iconColorTop = 0xFF67666E;
+                iconColorBottom = 0xFF323137;
+            } else if (monet) {
                 iconColorTop = MonetHelper.getSettingsIconBackgroundColor(iconColorTop);
                 iconColorBottom = MonetHelper.getSettingsIconBackgroundColor(iconColorBottom);
             }
