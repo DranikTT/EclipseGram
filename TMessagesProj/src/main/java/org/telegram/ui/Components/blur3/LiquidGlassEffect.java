@@ -15,6 +15,13 @@ import java.util.Arrays;
 @RequiresApi(api = 33)
 public class LiquidGlassEffect {
 
+    /* The look of the Glass Lab shader (liquid_glass_shader.agsl), kept restrained: tune here. */
+    private static final float EDGE_SOFTNESS = 1.0f;
+    private static final float REFLECTION = 0.22f;
+    private static final float RIM_LIGHT = 0.18f;
+    private static final float DISPERSION = 0.20f;
+    private static final float CENTER_DEPTH = 0.45f;
+
     private final RenderNode node;
     // the arrow costs the shader a lot: a shape without it keeps the plain one
     private final RuntimeShader plainShader;
@@ -48,6 +55,10 @@ public class LiquidGlassEffect {
     private float arrowHeight, arrowTipRadius, arrowFilletRadius, arrowStripe;
     private float arrowAxisX, arrowAxisY, arrowDirX, arrowDirY;
     private boolean arrowChanged;
+
+    // Cherrygram: uniform'ы, которые меняются каждый кадр (рябь от касания, блик при скролле). Эффект RenderEffect
+    // хранит значения на момент создания, поэтому при их изменении эффект пересоздаётся (см. update).
+    private float animTouchX = Float.NaN, animTouchY = Float.NaN, animTouchTime = Float.NaN, animSweep = Float.NaN;
 
     /**
      * An arrow on a side of the shape (a hint), see {@link org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable#setArrow}.
@@ -90,6 +101,29 @@ public class LiquidGlassEffect {
 
         float nodeOffsetX, float nodeOffsetY,
         int downsample
+    ) {
+        // Cherrygram: без ряби
+        update(width, height, bodyX, bodyY, radiusLeftTop, radiusRightTop, radiusRightBottom, radiusLeftBottom,
+            thickness, intensity, index, foregroundColor, nodeOffsetX, nodeOffsetY, downsample, 0, 0, -1);
+    }
+
+    /**
+     * Cherrygram: то же, плюс рябь от касания: {@code touchX, touchY} — точка касания в пикселях узла,
+     * {@code touchTime} — ход ряби 0..1, меньше 0 — ряби нет.
+     */
+    public void update(
+        float width, float height,
+        float bodyX, float bodyY,
+        float radiusLeftTop, float radiusRightTop, float radiusRightBottom, float radiusLeftBottom,
+
+        float thickness,
+        float intensity,
+        float index,
+        int foregroundColor,
+
+        float nodeOffsetX, float nodeOffsetY,
+        int downsample,
+        float touchX, float touchY, float touchTime
     ) {
         if (radiusLeftTop + radiusLeftBottom > height) {
             float a = radiusLeftTop / (radiusLeftTop + radiusLeftBottom);
@@ -142,15 +176,56 @@ public class LiquidGlassEffect {
             this.radiusLeftTop = radiusLeftTop;
             this.thickness = thickness;
 
-            shader.setFloatUniform("size", width / 2 * scale, height / 2 * scale);
-            shader.setFloatUniform("radius", radiusRightBottom * scale, radiusRightTop * scale, radiusLeftBottom * scale, radiusLeftTop * scale);
-            shader.setFloatUniform("thickness", thickness * scale);
-            shader.setFloatUniform("refract_intensity", this.intensity = intensity);
-            shader.setFloatUniform("refract_index", this.index = index);
-            shader.setFloatUniform("foreground_color_premultiplied", r, g, b, a);
+            this.intensity = intensity;
+            this.index = index;
             if (shader == arrowShader) {
+                // The arrow shader keeps its interface: the half size, a radius per corner,
+                // the «iOS 26» parameters and the touch ripple (LiquidGlassConfig / u_*).
+                // The Glass Lab plain shader below does not declare any of those: setting an
+                // undeclared uniform on a RuntimeShader throws, so the two stay apart.
+                shader.setFloatUniform("size", width / 2 * scale, height / 2 * scale);
+                shader.setFloatUniform("radius", radiusRightBottom * scale, radiusRightTop * scale, radiusLeftBottom * scale, radiusLeftTop * scale);
+                shader.setFloatUniform("thickness", thickness * scale);
+                shader.setFloatUniform("refract_intensity", intensity);
+                shader.setFloatUniform("refract_index", index);
+                shader.setFloatUniform("foreground_color_premultiplied", r, g, b, a);
                 shader.setFloatUniform("arrow", arrowHeight * scale, arrowTipRadius * scale, arrowFilletRadius * scale, arrowStripe * scale);
                 shader.setFloatUniform("arrow_axis", arrowAxisX * scale, arrowAxisY * scale, arrowDirX, arrowDirY);
+
+                // Cherrygram: параметры «iOS 26» — аберрация, объём, блики, светящаяся граница, рябь (LiquidGlassConfig)
+                shader.setFloatUniform("u_aberration", LiquidGlassConfig.aberration);
+                shader.setFloatUniform("u_blur", LiquidGlassConfig.px(LiquidGlassConfig.extraBlurDp, scale));
+                shader.setFloatUniform("u_frost", LiquidGlassConfig.frost);
+                shader.setFloatUniform("u_depth", LiquidGlassConfig.depth);
+                shader.setFloatUniform("u_specular", LiquidGlassConfig.specular);
+                shader.setFloatUniform("u_light_angle", LiquidGlassConfig.lightAngle());
+                shader.setFloatUniform("u_sweep_strength", LiquidGlassConfig.highlightStrength);
+                shader.setFloatUniform("u_glow", LiquidGlassConfig.edgeGlow);
+                shader.setFloatUniform("u_glow_width", LiquidGlassConfig.px(LiquidGlassConfig.edgeGlowWidthDp, scale));
+                shader.setFloatUniform("u_glow_color", LiquidGlassConfig.glowR, LiquidGlassConfig.glowG, LiquidGlassConfig.glowB);
+                shader.setFloatUniform("u_ripple", LiquidGlassConfig.ripple);
+                shader.setFloatUniform("u_ripple_radius", LiquidGlassConfig.px(LiquidGlassConfig.rippleRadiusDp, scale));
+            } else {
+                // The Glass Lab shader: the full size (it halves it internally) and one radius
+                // (the glass is a pill in practice; the largest corner keeps the SDF inside
+                // the shape where the corners differ). Its motion/press hooks stay at rest:
+                // the touch ripple lives on the arrow shader's u_* uniforms only.
+                final float radius = Math.max(Math.max(radiusLeftTop, radiusRightTop),
+                        Math.max(radiusRightBottom, radiusLeftBottom)) * scale;
+                shader.setFloatUniform("size", width * scale, height * scale);
+                shader.setFloatUniform("resolution", width * scale, height * scale);
+                shader.setFloatUniform("radius", radius);
+                shader.setFloatUniform("thickness", thickness * scale);
+                shader.setFloatUniform("refraction_intensity", intensity);
+                shader.setFloatUniform("refraction_index", index);
+                shader.setFloatUniform("foreground_color_premultiplied", r, g, b, a);
+                shader.setFloatUniform("edge_softness", EDGE_SOFTNESS);
+                shader.setFloatUniform("reflection", REFLECTION);
+                shader.setFloatUniform("rim_light", RIM_LIGHT);
+                shader.setFloatUniform("dispersion", DISPERSION);
+                shader.setFloatUniform("center_depth", CENTER_DEPTH);
+                shader.setFloatUniform("motion", 0f, 0f);
+                shader.setFloatUniform("press", 0f);
             }
 
             // and the last one for a node off the grid of the screen, e.g. a view on its way
@@ -160,6 +235,27 @@ public class LiquidGlassEffect {
                 effectPoolCenterX = new float[poolSize];
                 effectPoolCenterY = new float[poolSize];
             } else {
+                Arrays.fill(effectPool, null);
+            }
+        }
+
+        // Cherrygram: покадровые uniform'ы — всегда; когда они изменились, все эффекты пула устарели.
+        // Только стрелочный шейдер объявляет u_*: обычному (Glass Lab) они не ставятся.
+        final float sweep = LiquidGlassTouch.scrollPhase();
+        if (shader == arrowShader) {
+            shader.setFloatUniform("u_sweep", sweep);
+            shader.setFloatUniform("u_touch", touchX, touchY);
+            shader.setFloatUniform("u_touch_time", touchTime);
+        }
+        final boolean animChanged = shader == arrowShader
+            && (animTouchX != touchX || animTouchY != touchY || animTouchTime != touchTime
+            || !(Math.abs(animSweep - sweep) <= 0.002f));
+        if (animChanged) {
+            animTouchX = touchX;
+            animTouchY = touchY;
+            animTouchTime = touchTime;
+            animSweep = sweep;
+            if (effectPool != null) {
                 Arrays.fill(effectPool, null);
             }
         }

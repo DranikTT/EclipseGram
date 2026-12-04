@@ -355,10 +355,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick);
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
-        listView.setSections();
+        listView.setSections(dp(12), dp(20), false);
         listView.setSectionsDrawBackground(true);
-        // Match the reference's grouped cards using a strong blur without a liquid-lens shader per row.
-        glassSectionCards = new GlassSectionCards(listView, getBaseSimpleGlass().frostedFactory, getResourceProvider());
+        // Settings has many simultaneously attached rows; a color-backed surface avoids per-row live RenderNode blur
+        // work while retaining the translucent, rounded grouped-card appearance.
+        glassSectionCards = new GlassSectionCards(listView, getBaseSimpleGlass().factoryColor, getResourceProvider());
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight);
         listView.setClipToPadding(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -1597,11 +1598,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             applyCgSettings(cgSettings);
 
             hasBackground = iconColorTop != 0 || iconColorBottom != 0;
-            final boolean monet = allowMonet && hasBackground && !cgSettings;
-            if (cgSettings && hasBackground) {
-                iconColorTop = 0xFF67666E;
-                iconColorBottom = 0xFF323137;
-            } else if (monet) {
+            // Cherrygram: the Stuffygram rows keep their own colors and follow the theme (Monet) exactly like the Telegram ones
+            final boolean monet = allowMonet && hasBackground;
+            if (monet) {
                 iconColorTop = MonetHelper.getSettingsIconBackgroundColor(iconColorTop);
                 iconColorBottom = MonetHelper.getSettingsIconBackgroundColor(iconColorBottom);
             }

@@ -420,6 +420,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     // private RefreshRateController refreshRateController;
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        // Cherrygram: рябь на стекле от касания (Liquid Glass, см. LiquidGlassTouch)
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            org.telegram.ui.Components.blur3.LiquidGlassTouch.onTouch(ev);
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         isActive = true;
         activeInstanceCount++;
@@ -2899,7 +2908,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                                 }
                                                 return pushOpened.get();
                                             }
-                                            new GiftSheet(this, intentAccount[0], toId, null)
+                                            final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+                                            new GiftSheet(this, intentAccount[0], toId, null, null, lastFragment != null ? lastFragment.getResourceProvider() : null)
                                                 .show();
                                             return pushOpened.get();
                                         }
@@ -2924,7 +2934,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                                 return;
                                             }
 
-                                            new GiftSheet(this, intentAccount[0], peerId, null)
+                                            final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+                                            new GiftSheet(this, intentAccount[0], peerId, null, null, lastFragment != null ? lastFragment.getResourceProvider() : null)
                                                 .show();
                                         });
                                         if (progress != null && cancel != null) {
@@ -4391,7 +4402,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 } else if (res != null) {
                     GiftAuctionController.Auction auction = GiftAuctionController.getInstance(currentAccount).getAuction(res.gift.id);
                     if (auction != null) {
-                        new StarGiftPreviewSheet(LaunchActivity.this, null, currentAccount, auction.gift.title, auction.previewAttributes, false).show();
+                        final BaseFragment lastFragment = getSafeLastFragment();
+                        new StarGiftPreviewSheet(LaunchActivity.this, lastFragment != null ? lastFragment.getResourceProvider() : null, currentAccount, auction.gift.title, auction.previewAttributes, false).show();
                     }
                 }
 
@@ -4408,7 +4420,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             .createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.GiftAuctionNotFound))
                             .show();
                 } else if (res != null) {
-                    AuctionJoinSheet.show(LaunchActivity.this, null, currentAccount, 0, res.gift.id, null);
+                    final BaseFragment lastFragment = getSafeLastFragment();
+                    AuctionJoinSheet.show(LaunchActivity.this, lastFragment != null ? lastFragment.getResourceProvider() : null, currentAccount, 0, res.gift.id, null);
                 }
 
                 try {
